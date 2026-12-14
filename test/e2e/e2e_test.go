@@ -1221,24 +1221,43 @@ const (
 
 func (s *E2ETestSuite) getUnusedCapacityReservation(t *testing.T,
 	displayName string) ocicore.ComputeCapacityReservation {
-	listResp, err := s.computeClient.ListComputeCapacityReservations(s.ctx,
-		ocicore.ListComputeCapacityReservationsRequest{CompartmentId: &s.testConfig.CompartmentID})
-	require.NoError(t, err, "should be able to list capacity reservations")
-	summary, found := lo.Find(listResp.Items, func(item ocicore.ComputeCapacityReservationSummary) bool {
-		return *item.DisplayName == displayName &&
-			item.LifecycleState == ocicore.ComputeCapacityReservationLifecycleStateActive
-	})
-	require.True(t, found, "capacity reservation %s should be active in %s", displayName, s.testConfig.CompartmentID)
+	reservationId := s.findActiveCapacityReservation(t, displayName)
 
-	getResp, err := s.computeClient.GetComputeCapacityReservation(s.ctx,
-		ocicore.GetComputeCapacityReservationRequest{CapacityReservationId: summary.Id})
-	require.NoError(t, err, "should be able to get capacity reservation %s", displayName)
-	reservation := getResp.ComputeCapacityReservation
+	// A filler instance from an earlier run can still count while it terminates.
+	var reservation ocicore.ComputeCapacityReservation
+	require.Eventually(t, func() bool {
+		getResp, err := s.computeClient.GetComputeCapacityReservation(s.ctx,
+			ocicore.GetComputeCapacityReservationRequest{CapacityReservationId: reservationId})
+		if err != nil {
+			return false
+		}
+		reservation = getResp.ComputeCapacityReservation
+		return lo.EveryBy(reservation.InstanceReservationConfigs, func(c ocicore.InstanceReservationConfig) bool {
+			return *c.UsedCount == 0
+		})
+	}, ResourceCreationTimeout, PollInterval, "capacity reservation %s should have no instance in use", displayName)
 	require.Len(t, reservation.InstanceReservationConfigs, 1,
 		"capacity reservation %s should have exactly one instance configuration", displayName)
-	require.Zero(t, *reservation.InstanceReservationConfigs[0].UsedCount,
-		"capacity reservation %s should have no instance in use", displayName)
 	return reservation
+}
+
+func (s *E2ETestSuite) findActiveCapacityReservation(t *testing.T, displayName string) *string {
+	request := ocicore.ListComputeCapacityReservationsRequest{CompartmentId: &s.testConfig.CompartmentID}
+	for {
+		listResp, err := s.computeClient.ListComputeCapacityReservations(s.ctx, request)
+		require.NoError(t, err, "should be able to list capacity reservations")
+		if summary, found := lo.Find(listResp.Items, func(item ocicore.ComputeCapacityReservationSummary) bool {
+			return *item.DisplayName == displayName &&
+				item.LifecycleState == ocicore.ComputeCapacityReservationLifecycleStateActive
+		}); found {
+			return summary.Id
+		}
+		if listResp.OpcNextPage == nil {
+			require.FailNow(t, "capacity reservation not found",
+				"capacity reservation %s should be active in %s", displayName, s.testConfig.CompartmentID)
+		}
+		request.Page = listResp.OpcNextPage
+	}
 }
 
 func (s *E2ETestSuite) createCapacityReservationFullNodeClass(t *testing.T, baseNodeClassName string,
