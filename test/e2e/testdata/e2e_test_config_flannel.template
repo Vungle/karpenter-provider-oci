@@ -155,5 +155,12 @@
       "Pods": "110"
     }
   },
+  "CapacityReservationFullTest": {
+    "CapacityReservationName": "VAR_CAPACITY_RESERVATION_FULL_NAME",
+    "FillImageId": "VAR_IMAGE_ID",
+    "FillSubnetId": "VAR_NODE_SUBNET1_ID",
+    "KarpenterNamespace": "karpenter",
+    "FallbackTimeoutMinutes": 10
+  },
   "OciVcnIpNative": false
 }
