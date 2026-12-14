@@ -145,12 +145,10 @@ func (p *DefaultProvider) getUsage(capacityReservationId string) *Usage {
 // capacityReservationSyncInterval ago is not reloaded again, which bounds the OCI calls when many
 // launches fail on the same reservation at once.
 func (p *DefaultProvider) SyncCapacityReservation(ctx context.Context, capacityReservationId string) error {
-	if !p.claimSync(capacityReservationId) {
+	if !p.evictForSync(ctx, capacityReservationId) {
 		return nil
 	}
 
-	p.evictFilterResultsContaining(ctx, capacityReservationId)
-	p.capResCache.Evict(capacityReservationId)
 	_, err := p.getCapacityReservation(ctx, capacityReservationId)
 	if err != nil {
 		return err
@@ -159,7 +157,12 @@ func (p *DefaultProvider) SyncCapacityReservation(ctx context.Context, capacityR
 	return nil
 }
 
-func (p *DefaultProvider) claimSync(capacityReservationId string) bool {
+// evictForSync evicts the reservation and the cached filter results that hold it, unless it was
+// synced less than capacityReservationSyncInterval ago. It holds the mutex throughout, so a caller
+// that finds the reservation recently synced returns only after that sync's evictions, and never
+// resolves the stale entries. The reload itself happens outside the mutex, which
+// getCapacityReservation takes.
+func (p *DefaultProvider) evictForSync(ctx context.Context, capacityReservationId string) bool {
 	p.mutex.Lock()
 	defer p.mutex.Unlock()
 
@@ -167,8 +170,10 @@ func (p *DefaultProvider) claimSync(capacityReservationId string) bool {
 		time.Since(lastSync) < capacityReservationSyncInterval {
 		return false
 	}
-
 	p.lastSync[capacityReservationId] = time.Now()
+
+	p.evictFilterResultsContaining(ctx, capacityReservationId)
+	p.capResCache.Evict(capacityReservationId)
 	return true
 }
 

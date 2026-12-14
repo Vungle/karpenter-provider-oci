@@ -468,3 +468,40 @@ func TestProvider_SyncCapacityReservation_ReloadsOncePerInterval(t *testing.T) {
 
 	assert.Equal(t, getsAfterLoad+1, store.gets(fullReservationID))
 }
+
+func TestProvider_SyncCapacityReservation_EveryCallerSeesTheReload(t *testing.T) {
+	const callers = 32
+	for round := range 50 {
+		store := newFakeReservationStore()
+		provider := fakeProviderWithCompute(store.compute())
+		freeSlotsByReservation(t, provider)
+		store.setUsed(fullReservationID, 1)
+
+		var wg sync.WaitGroup
+		stale := make(chan int64, callers)
+		for range callers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if err := provider.SyncCapacityReservation(context.Background(), fullReservationID); err != nil {
+					t.Error(err)
+					return
+				}
+				resolved, err := provider.ResolveCapacityReservations(context.Background(), reservationFilter)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				for _, rr := range resolved {
+					avail := rr.AvailabilityForShape(reservedShape, reservedOcpus, reservedMemoryInGbs, true)[""]
+					if rr.Ocid == fullReservationID && avail.Total > avail.Used {
+						stale <- avail.Total - avail.Used
+					}
+				}
+			}()
+		}
+		wg.Wait()
+		close(stale)
+		require.Empty(t, stale, "round %d: a caller saw the full reservation with free slots after its sync returned", round)
+	}
+}
