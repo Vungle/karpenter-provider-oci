@@ -25,6 +25,10 @@ var (
 	InvalidCapacityReservationConfigError = errors.New("define either ocid or capacityReservation filter")
 )
 
+// capacityReservationSyncInterval is the minimum time between two reloads of the same capacity
+// reservation by SyncCapacityReservation.
+const capacityReservationSyncInterval = 10 * time.Second
+
 type Provider interface {
 	ResolveCapacityReservations(ctx context.Context,
 		capacityReservationConfigs []*v1beta1.CapacityReservationConfig) ([]ResolveResult, error)
@@ -39,6 +43,7 @@ type DefaultProvider struct {
 	capResCache          *cache.GetOrLoadCache[*CapResWithLoadTime]
 	capResSelectorCache  *cache.GetOrLoadCache[[]*CapResWithLoadTime]
 	usageMap             map[string]*Usage
+	lastSync             map[string]time.Time
 	mutex                sync.Mutex
 }
 
@@ -49,6 +54,7 @@ func NewProvider(ctx context.Context, computeClient oci.ComputeClient, clusterCo
 		capResCache:          cache.NewDefaultGetOrLoadCache[*CapResWithLoadTime](),
 		capResSelectorCache:  cache.NewDefaultGetOrLoadCache[[]*CapResWithLoadTime](),
 		usageMap:             make(map[string]*Usage),
+		lastSync:             make(map[string]time.Time),
 	}
 }
 
@@ -132,8 +138,18 @@ func (p *DefaultProvider) getUsage(capacityReservationId string) *Usage {
 	return p.usageMap[capacityReservationId]
 }
 
-// SyncCapacityReservation offer ability to evict capacity reservation in case it is out of sync
+// SyncCapacityReservation reloads a capacity reservation that is out of sync with OCI, e.g. after a
+// launch found it full while the cache still reported free slots. Cached filter results that
+// include the reservation are dropped together with the reservations they hold, so the next resolve
+// lists and reloads them as it would after the cache expires. A reservation synced less than
+// capacityReservationSyncInterval ago is not reloaded again, which bounds the OCI calls when many
+// launches fail on the same reservation at once.
 func (p *DefaultProvider) SyncCapacityReservation(ctx context.Context, capacityReservationId string) error {
+	if !p.claimSync(capacityReservationId) {
+		return nil
+	}
+
+	p.evictFilterResultsContaining(ctx, capacityReservationId)
 	p.capResCache.Evict(capacityReservationId)
 	_, err := p.getCapacityReservation(ctx, capacityReservationId)
 	if err != nil {
@@ -141,6 +157,39 @@ func (p *DefaultProvider) SyncCapacityReservation(ctx context.Context, capacityR
 	}
 
 	return nil
+}
+
+func (p *DefaultProvider) claimSync(capacityReservationId string) bool {
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+
+	if lastSync, ok := p.lastSync[capacityReservationId]; ok &&
+		time.Since(lastSync) < capacityReservationSyncInterval {
+		return false
+	}
+
+	p.lastSync[capacityReservationId] = time.Now()
+	return true
+}
+
+func (p *DefaultProvider) evictFilterResultsContaining(ctx context.Context, capacityReservationId string) {
+	var reservationsToReload []string
+	p.capResSelectorCache.EvictMatching(func(key string) bool {
+		capReses, ok := p.capResSelectorCache.GetCached(ctx, key)
+		if !ok || !lo.ContainsBy(capReses, func(c *CapResWithLoadTime) bool {
+			return lo.FromPtr(c.Id) == capacityReservationId
+		}) {
+			return false
+		}
+
+		reservationsToReload = append(reservationsToReload, lo.Map(capReses,
+			func(c *CapResWithLoadTime, _ int) string { return lo.FromPtr(c.Id) })...)
+		return true
+	})
+
+	for _, id := range reservationsToReload {
+		p.capResCache.Evict(id)
+	}
 }
 
 //nolint:dupl

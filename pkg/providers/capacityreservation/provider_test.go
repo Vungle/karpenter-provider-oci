@@ -33,6 +33,7 @@ func fakeProviderWithCompute(fc oci.ComputeClient) *DefaultProvider {
 		capResCache:          cache.NewDefaultGetOrLoadCache[*CapResWithLoadTime](),
 		capResSelectorCache:  cache.NewDefaultGetOrLoadCache[[]*CapResWithLoadTime](),
 		usageMap:             make(map[string]*Usage),
+		lastSync:             make(map[string]time.Time),
 	}
 }
 

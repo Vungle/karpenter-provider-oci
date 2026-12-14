@@ -210,6 +210,15 @@ func (c *CloudProvider) Create(ctx context.Context, nodeClaim *corev1.NodeClaim)
 				i, launchErr := c.instanceProvider.LaunchInstance(ctx, nodeClaim, nodeClass,
 					instanceType, imageResolveResult, networkResolveResult, kmsKeyResolveResult, proposal)
 				if launchErr != nil {
+					// the reservation cache still counts free slots in this reservation, reload it so
+					// the rescheduled NodeClaim is not offered the same full reservation again.
+					if instance.IsCapacityReservationFullError(launchErr) && proposal.CapacityReservationId != nil {
+						if syncErr := c.capacityReservationProvider.SyncCapacityReservation(ctx,
+							*proposal.CapacityReservationId); syncErr != nil {
+							lg.Error(syncErr, "cannot reload full capacity reservation",
+								"capacityReservationId", *proposal.CapacityReservationId)
+						}
+					}
 					return launchErr
 				}
 
