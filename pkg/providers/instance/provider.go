@@ -248,6 +248,11 @@ func (p *DefaultProvider) LaunchInstance(ctx context.Context,
 				placementProposal.Ad, lo.FromPtr(placementProposal.Fd))
 			return nil, NoCapacityError{}
 		}
+		if oci.IsCapacityReservationFull(err) {
+			metrics.RecordCapacityError(metricCapacityType, instanceType.Shape,
+				placementProposal.Ad, lo.FromPtr(placementProposal.Fd))
+			return nil, CapacityReservationFullError{Err: err}
+		}
 		return nil, err
 	}
 
@@ -313,6 +318,11 @@ func (p *DefaultProvider) LaunchInstance(ctx context.Context,
 						metrics.RecordCapacityError(metricCapacityType, instanceType.Shape,
 							placementProposal.Ad, lo.FromPtr(placementProposal.Fd))
 						return nil, NoCapacityError{}
+					}
+					if strings.Contains(*errResp.Items[0].Message, oci.CapacityReservationFull) {
+						metrics.RecordCapacityError(metricCapacityType, instanceType.Shape,
+							placementProposal.Ad, lo.FromPtr(placementProposal.Fd))
+						return nil, CapacityReservationFullError{Err: err}
 					}
 					return nil, err
 				}
