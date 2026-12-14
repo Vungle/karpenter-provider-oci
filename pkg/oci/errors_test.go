@@ -254,6 +254,68 @@ func TestIsOutOfHostCapacity(t *testing.T) {
 	assert.False(t, IsOutOfHostCapacity(stderrs.New("generic")))
 }
 
+func TestIsCapacityReservationFull(t *testing.T) {
+	reservationFull := fakeServiceError{
+		httpStatus: http.StatusBadRequest,
+		code:       "InvalidParameter",
+		message:    "no available capacity on the requested Reservation",
+	}
+
+	testCases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{
+			name: "nil error",
+			err:  nil,
+			want: false,
+		},
+		{
+			name: "reservation full",
+			err:  reservationFull,
+			want: true,
+		},
+		{
+			name: "wrapped reservation full",
+			err:  pkgerrors.Wrap(reservationFull, "wrapped"),
+			want: true,
+		},
+		{
+			name: "out of host capacity",
+			err: fakeServiceError{
+				httpStatus: http.StatusInternalServerError,
+				code:       "InternalError",
+				message:    "Out of host capacity.",
+			},
+			want: false,
+		},
+		{
+			name: "unrelated invalid parameter",
+			err: fakeServiceError{
+				httpStatus: http.StatusBadRequest,
+				code:       "InvalidParameter",
+				message:    "Shape VM.Standard.E5.Flex is not valid for image",
+			},
+			want: false,
+		},
+		{
+			name: "non-service error with the same message",
+			err:  stderrs.New("no available capacity on the requested Reservation"),
+			want: false,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, IsCapacityReservationFull(tc.err))
+		})
+	}
+
+	assert.False(t, IsOutOfHostCapacity(reservationFull),
+		"a full reservation is not host-capacity exhaustion")
+}
+
 func TestIsServiceLimitExceeded(t *testing.T) {
 	assert.False(t, IsServiceLimitExceeded(nil))
 
