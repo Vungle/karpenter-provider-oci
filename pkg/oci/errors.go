@@ -148,7 +148,14 @@ func IsCapacityReservationFull(err error) bool {
 		return false
 	}
 
-	return strings.Contains(serviceErr.GetMessage(), CapacityReservationFull)
+	return IsCapacityReservationFullMessage(serviceErr.GetMessage())
+}
+
+// IsCapacityReservationFullMessage returns true when an OCI error message reports a launch into a
+// capacity reservation with no free slot. A failed launch work request reports its error only as a
+// message, so this is the check for that path; IsCapacityReservationFull is the one for errors.
+func IsCapacityReservationFullMessage(message string) bool {
+	return strings.Contains(message, CapacityReservationFull)
 }
 
 // IsServiceLimitExceeded returns true when the error is an OCI service-limit or

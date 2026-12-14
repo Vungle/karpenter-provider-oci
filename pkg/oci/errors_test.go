@@ -316,6 +316,15 @@ func TestIsCapacityReservationFull(t *testing.T) {
 		"a full reservation is not host-capacity exhaustion")
 }
 
+func TestIsCapacityReservationFullMessage(t *testing.T) {
+	assert.True(t, IsCapacityReservationFullMessage("no available capacity on the requested Reservation"))
+	assert.True(t, IsCapacityReservationFullMessage(
+		"InvalidParameter: no available capacity on the requested Reservation for VM.Standard.E5.Flex"))
+	assert.False(t, IsCapacityReservationFullMessage("Out of host capacity."))
+	assert.False(t, IsCapacityReservationFullMessage("Shape VM.Standard.E5.Flex is not valid for image"))
+	assert.False(t, IsCapacityReservationFullMessage(""))
+}
+
 func TestIsServiceLimitExceeded(t *testing.T) {
 	assert.False(t, IsServiceLimitExceeded(nil))
 
