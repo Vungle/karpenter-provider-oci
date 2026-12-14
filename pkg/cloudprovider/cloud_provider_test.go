@@ -1079,6 +1079,41 @@ var _ = Describe("CloudProvider Unit Tests", func() {
 			Expect(createErr.ConditionReason).To(Equal("LaunchInstanceFailed"))
 		})
 
+		DescribeTable("should classify a launch rejected with 400 InvalidParameter by its message",
+			func(launchErr error, wantInsufficientCapacity bool) {
+				cp := newUnitTestCloudProvider(unitTestCloudProviderOptions{
+					kubeClient:    kubeClient,
+					instanceTypes: []*instancetype.OciInstanceType{instanceA},
+					imageProvider: &FakeImageProvider{
+						ResolveImageForShapeFn: func(_ context.Context, _ *v1beta1.ImageConfig,
+							_ string) (*image.ImageResolveResult, error) {
+							return imageResult, nil
+						},
+					},
+					instanceProvider: &FakeInstanceProvider{
+						LaunchInstanceFn: func(_ context.Context, _ *v1.NodeClaim, _ *v1beta1.OCINodeClass,
+							_ *instancetype.OciInstanceType, _ *image.ImageResolveResult, _ *network.NetworkResolveResult,
+							_ *kms.KmsKeyResolveResult, _ *placement.Proposal) (*instance.InstanceInfo, error) {
+							return nil, launchErr
+						},
+					},
+				})
+
+				_, err := cp.Create(ctx, nodeClaim)
+				Expect(cloudprovider.IsInsufficientCapacityError(err)).To(Equal(wantInsufficientCapacity))
+				var createErr *cloudprovider.CreateError
+				Expect(errors.As(err, &createErr)).To(Equal(!wantInsufficientCapacity))
+			},
+			Entry("full capacity reservation",
+				instance.CapacityReservationFullError{Err: fakeServiceError{statusCode: 400, code: "InvalidParameter",
+					message: "no available capacity on the requested Reservation"}},
+				true),
+			Entry("unrelated invalid parameter",
+				fakeServiceError{statusCode: 400, code: "InvalidParameter",
+					message: "Shape VM.Standard.E5.Flex is not valid for image"},
+				false),
+		)
+
 		It("should return insufficient capacity when all instance types are out of host capacity", func() {
 			launchCount := 0
 			cp := newUnitTestCloudProvider(unitTestCloudProviderOptions{
