@@ -122,27 +122,13 @@ type StaticCapacityTestConfig struct {
 	InstanceTypes   []string
 }
 
-// CapacityReservationFullTestConfig configures TestCapacityReservationFull: a capacity reservation
-// that KPO has resolved is filled by an instance launched outside Karpenter, and the workload must
-// then run on an on-demand overflow NodePool. The test is skipped when CapacityReservationName is
-// empty.
 type CapacityReservationFullTestConfig struct {
-	// CapacityReservationName is the display name, in CompartmentID, of a reservation with exactly
-	// one instance configuration, of which no instance is in use.
-	CapacityReservationName string
-	// BaseNodeClassName names the OCINodeClass whose spec the test's class copies. Defaults to
-	// OCINodeClass.Name.
-	BaseNodeClassName string
-	// FillImageId and FillSubnetId are the image and subnet of the instance that fills the
-	// reservation outside Karpenter. It never joins the cluster.
-	FillImageId  string
-	FillSubnetId string
-	// KarpenterNamespace is the namespace of the KPO controller, which must not restart during the
-	// test. Defaults to "karpenter".
-	KarpenterNamespace string
-	// FallbackTimeoutMinutes bounds the time from scaling the workload up to its pod running on
-	// overflow capacity. Defaults to 10.
-	FallbackTimeoutMinutes int
+	UnusedCapacityReservationName string
+	NodeClassToCopy               string
+	FillerInstanceImageId         string
+	FillerInstanceSubnetId        string
+	KarpenterNamespace            string
+	FallbackTimeoutMinutes        int
 }
 
 type PlatformConfigTestConfig struct {
@@ -168,18 +154,16 @@ type KarpenterE2ETestConfig struct {
 	// Namespace for karpenter and related resource deployment
 	Namespace string
 	// CompartmentID for network resources
-	CompartmentID      string
-	NodePool           NodePoolConfig
-	OCINodeClass       OCINodeClassConfig
-	TestDeployment     TestDeploymentConfig
-	NodeOverlayTest    NodeOverlayTestConfig
-	CapacityBufferTest CapacityBufferTestConfig
-	StaticCapacityTest StaticCapacityTestConfig
-	PlatformConfigTest PlatformConfigTestConfig
-	DriftTestData      DriftTestData
-	OciVcnIpNative     bool
-
-	// CapacityReservationFullTest configures TestCapacityReservationFull.
+	CompartmentID               string
+	NodePool                    NodePoolConfig
+	OCINodeClass                OCINodeClassConfig
+	TestDeployment              TestDeploymentConfig
+	NodeOverlayTest             NodeOverlayTestConfig
+	CapacityBufferTest          CapacityBufferTestConfig
+	StaticCapacityTest          StaticCapacityTestConfig
+	PlatformConfigTest          PlatformConfigTestConfig
+	DriftTestData               DriftTestData
+	OciVcnIpNative              bool
 	CapacityReservationFullTest CapacityReservationFullTestConfig
 }
 

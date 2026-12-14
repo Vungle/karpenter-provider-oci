@@ -138,14 +138,10 @@ func (p *DefaultProvider) getUsage(capacityReservationId string) *Usage {
 	return p.usageMap[capacityReservationId]
 }
 
-// SyncCapacityReservation reloads a capacity reservation that is out of sync with OCI, e.g. after a
-// launch found it full while the cache still reported free slots. Cached filter results that
-// include the reservation are dropped together with the reservations they hold, so the next resolve
-// lists and reloads them as it would after the cache expires. A reservation synced less than
-// capacityReservationSyncInterval ago is not reloaded again, which bounds the OCI calls when many
-// launches fail on the same reservation at once.
+// SyncCapacityReservation reloads a capacity reservation and the cached filter results that include
+// it, at most once per capacityReservationSyncInterval.
 func (p *DefaultProvider) SyncCapacityReservation(ctx context.Context, capacityReservationId string) error {
-	if !p.evictForSync(ctx, capacityReservationId) {
+	if !p.evictForSync(capacityReservationId) {
 		return nil
 	}
 
@@ -157,12 +153,7 @@ func (p *DefaultProvider) SyncCapacityReservation(ctx context.Context, capacityR
 	return nil
 }
 
-// evictForSync evicts the reservation and the cached filter results that hold it, unless it was
-// synced less than capacityReservationSyncInterval ago. It holds the mutex throughout, so a caller
-// that finds the reservation recently synced returns only after that sync's evictions, and never
-// resolves the stale entries. The reload itself happens outside the mutex, which
-// getCapacityReservation takes.
-func (p *DefaultProvider) evictForSync(ctx context.Context, capacityReservationId string) bool {
+func (p *DefaultProvider) evictForSync(capacityReservationId string) bool {
 	p.mutex.Lock()
 	defer p.mutex.Unlock()
 
@@ -172,28 +163,22 @@ func (p *DefaultProvider) evictForSync(ctx context.Context, capacityReservationI
 	}
 	p.lastSync[capacityReservationId] = time.Now()
 
-	p.evictFilterResultsContaining(ctx, capacityReservationId)
+	p.evictFilterResultsContaining(capacityReservationId)
 	p.capResCache.Evict(capacityReservationId)
 	return true
 }
 
-func (p *DefaultProvider) evictFilterResultsContaining(ctx context.Context, capacityReservationId string) {
-	var reservationsToReload []string
-	p.capResSelectorCache.EvictMatching(func(key string) bool {
-		capReses, ok := p.capResSelectorCache.GetCached(ctx, key)
-		if !ok || !lo.ContainsBy(capReses, func(c *CapResWithLoadTime) bool {
+func (p *DefaultProvider) evictFilterResultsContaining(capacityReservationId string) {
+	evicted := p.capResSelectorCache.EvictMatchingValues(func(capReses []*CapResWithLoadTime) bool {
+		return lo.ContainsBy(capReses, func(c *CapResWithLoadTime) bool {
 			return lo.FromPtr(c.Id) == capacityReservationId
-		}) {
-			return false
-		}
-
-		reservationsToReload = append(reservationsToReload, lo.Map(capReses,
-			func(c *CapResWithLoadTime, _ int) string { return lo.FromPtr(c.Id) })...)
-		return true
+		})
 	})
 
-	for _, id := range reservationsToReload {
-		p.capResCache.Evict(id)
+	for _, capReses := range evicted {
+		for _, c := range capReses {
+			p.capResCache.Evict(lo.FromPtr(c.Id))
+		}
 	}
 }
 

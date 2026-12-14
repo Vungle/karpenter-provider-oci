@@ -156,9 +156,9 @@
     }
   },
   "CapacityReservationFullTest": {
-    "CapacityReservationName": "VAR_CAPACITY_RESERVATION_FULL_NAME",
-    "FillImageId": "VAR_IMAGE_ID",
-    "FillSubnetId": "VAR_NODE_SUBNET1_ID",
+    "UnusedCapacityReservationName": "VAR_CAPACITY_RESERVATION_FULL_NAME",
+    "FillerInstanceImageId": "VAR_IMAGE_ID",
+    "FillerInstanceSubnetId": "VAR_NODE_SUBNET1_ID",
     "KarpenterNamespace": "karpenter",
     "FallbackTimeoutMinutes": 10
   },

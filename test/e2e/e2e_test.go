@@ -336,7 +336,7 @@ func TestKarpenterE2EFlannel(t *testing.T) {
 }
 
 // TestKarpenterE2ECapacityReservationFull runs TestCapacityReservationFull on its own against the
-// cluster in KUBECONFIG, without the shared suite setup. CapacityReservationFullTest.BaseNodeClassName
+// cluster in KUBECONFIG, without the shared suite setup. CapacityReservationFullTest.NodeClassToCopy
 // must name an OCINodeClass that already exists there.
 func TestKarpenterE2ECapacityReservationFull(t *testing.T) {
 	s, done := createE2ETest(t, "KUBECONFIG", "testdata/e2e_test_config_flannel.json")
@@ -1174,19 +1174,20 @@ func (s *E2ETestSuite) TestCapacityReservation() {
 // on-demand overflow NodePool within the fallback timeout, without a KPO restart.
 func (s *E2ETestSuite) TestCapacityReservationFull() {
 	cfg := s.testConfig.CapacityReservationFullTest
-	if cfg.CapacityReservationName == "" {
-		s.t.Log("Skipping CapacityReservationFull test because CapacityReservationFullTest.CapacityReservationName is empty")
+	if cfg.UnusedCapacityReservationName == "" {
+		s.t.Log("Skipping CapacityReservationFull test because " +
+			"CapacityReservationFullTest.UnusedCapacityReservationName is empty")
 		return
 	}
 	karpenterNamespace := lo.CoalesceOrEmpty(cfg.KarpenterNamespace, "karpenter")
 	fallbackTimeout := time.Duration(lo.CoalesceOrEmpty(cfg.FallbackTimeoutMinutes, 10)) * time.Minute
 
 	s.t.Run("CapacityReservationFull", func(t *testing.T) {
-		reservation := s.getUnusedCapacityReservation(t, cfg.CapacityReservationName)
+		reservation := s.getUnusedCapacityReservation(t, cfg.UnusedCapacityReservationName)
 		reservedConfig := reservation.InstanceReservationConfigs[0]
 
-		s.createCapacityReservationFullNodeClass(t, lo.CoalesceOrEmpty(cfg.BaseNodeClassName, s.testConfig.OCINodeClass.Name),
-			cfg.CapacityReservationName, reservedConfig)
+		s.createCapacityReservationFullNodeClass(t, lo.CoalesceOrEmpty(cfg.NodeClassToCopy, s.testConfig.OCINodeClass.Name),
+			cfg.UnusedCapacityReservationName, reservedConfig)
 		s.createCapacityReservationFullNodePool(t, "reserved", *reservedConfig.InstanceShape,
 			karpenterv1.CapacityTypeReserved, 100)
 		overflowPool := s.createCapacityReservationFullNodePool(t, "overflow", *reservedConfig.InstanceShape,
@@ -1348,9 +1349,9 @@ func (s *E2ETestSuite) fillCapacityReservation(t *testing.T, cfg CapacityReserva
 		FaultDomain:           reservedConfig.FaultDomain,
 		Shape:                 reservedConfig.InstanceShape,
 		DisplayName:           lo.ToPtr(capacityReservationFullName + "-filler"),
-		SourceDetails:         ocicore.InstanceSourceViaImageDetails{ImageId: lo.ToPtr(cfg.FillImageId)},
+		SourceDetails:         ocicore.InstanceSourceViaImageDetails{ImageId: lo.ToPtr(cfg.FillerInstanceImageId)},
 		CreateVnicDetails: &ocicore.CreateVnicDetails{
-			SubnetId:       lo.ToPtr(cfg.FillSubnetId),
+			SubnetId:       lo.ToPtr(cfg.FillerInstanceSubnetId),
 			AssignPublicIp: lo.ToPtr(false),
 		},
 	}
