@@ -25,7 +25,6 @@ NSG1_NAME="${NSG1_NAME:-karpenter-network-security-group}"
 NSG2_NAME="${NSG2_NAME:-karpenter-network-security-group-2}"
 CAPACITY_RESERVATION1_NAME="${CAPACITY_RESERVATION1_NAME:-karpenter-cap-res-1}"
 CAPACITY_RESERVATION2_NAME="${CAPACITY_RESERVATION2_NAME:-karpenter-cap-res-2}"
-# One slot of a single instance configuration, unused: TestCapacityReservationFull fills it itself.
 CAPACITY_RESERVATION_FULL_NAME="${CAPACITY_RESERVATION_FULL_NAME:-karpenter-cap-res-full}"
 COMPUTE_CLUSTER_NAME="${COMPUTE_CLUSTER_NAME:-karpenter-e2e-compute-cluster}"
 NPN_CLUSTER_NAME="${NPN_CLUSTER_NAME:-karpenter-npn-cluster}"

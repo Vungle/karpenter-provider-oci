@@ -337,12 +337,13 @@ func TestProvider_listAndFilterCapacityReservations_pagination(t *testing.T) {
 	assert.Equal(t, id2, *items[1].Id)
 }
 
-// fakeReservationStore serves two single-slot reservations tagged for one filter and lets a test
-// change their used counts behind the provider's back, as another cluster would.
+// fakeReservationStore serves single-slot reservations tagged for one filter and lets a test change
+// their used counts behind the provider's back, as another cluster would.
 type fakeReservationStore struct {
-	mutex     sync.Mutex
-	usedCount map[string]int64
-	getCount  map[string]int
+	mutex          sync.Mutex
+	reservationIDs []string
+	usedCount      map[string]int64
+	getCount       map[string]int
 }
 
 const (
@@ -359,10 +360,11 @@ var (
 	}}
 )
 
-func newFakeReservationStore() *fakeReservationStore {
+func fakeStoreWithReservations(reservationIDs ...string) *fakeReservationStore {
 	return &fakeReservationStore{
-		usedCount: map[string]int64{fullReservationID: 0, siblingReservationID: 0},
-		getCount:  map[string]int{},
+		reservationIDs: reservationIDs,
+		usedCount:      lo.SliceToMap(reservationIDs, func(id string) (string, int64) { return id, 0 }),
+		getCount:       map[string]int{},
 	}
 }
 
@@ -410,7 +412,7 @@ func (s *fakeReservationStore) compute() *fakes.FakeCompute {
 			_ ocicore.ListComputeCapacityReservationsRequest) (ocicore.ListComputeCapacityReservationsResponse, error) {
 			s.mutex.Lock()
 			defer s.mutex.Unlock()
-			items := lo.Map([]string{fullReservationID, siblingReservationID},
+			items := lo.Map(s.reservationIDs,
 				func(id string, _ int) ocicore.ComputeCapacityReservationSummary {
 					r := s.reservation(id)
 					return ocicore.ComputeCapacityReservationSummary{Id: r.Id, DisplayName: r.DisplayName,
@@ -433,7 +435,7 @@ func freeSlotsByReservation(t *testing.T, provider *DefaultProvider) map[string]
 }
 
 func TestProvider_SyncCapacityReservation_ReloadsFilterResults(t *testing.T) {
-	store := newFakeReservationStore()
+	store := fakeStoreWithReservations(fullReservationID, siblingReservationID)
 	provider := fakeProviderWithCompute(store.compute())
 	require.Equal(t, map[string]int64{fullReservationID: 1, siblingReservationID: 1},
 		freeSlotsByReservation(t, provider))
@@ -456,7 +458,7 @@ func TestProvider_SyncCapacityReservation_ReloadsFilterResults(t *testing.T) {
 }
 
 func TestProvider_SyncCapacityReservation_ReloadsOncePerInterval(t *testing.T) {
-	store := newFakeReservationStore()
+	store := fakeStoreWithReservations(fullReservationID)
 	provider := fakeProviderWithCompute(store.compute())
 	freeSlotsByReservation(t, provider)
 	getsAfterLoad := store.gets(fullReservationID)
@@ -472,7 +474,7 @@ func TestProvider_SyncCapacityReservation_ReloadsOncePerInterval(t *testing.T) {
 func TestProvider_SyncCapacityReservation_EveryCallerSeesTheReload(t *testing.T) {
 	const callers = 32
 	for round := range 50 {
-		store := newFakeReservationStore()
+		store := fakeStoreWithReservations(fullReservationID)
 		provider := fakeProviderWithCompute(store.compute())
 		freeSlotsByReservation(t, provider)
 		store.setUsed(fullReservationID, 1)
